@@ -1,17 +1,16 @@
 // Cálculos del dashboard a partir de los pedidos. Funciones puras: el servidor
 // y el navegador obtienen exactamente los mismos números (sin desajustes al hidratar).
 
-export interface SaleRow {
-  id: number;
-  createdAt: string;
-  customerName: string;
-  status: 'paid' | 'refunded';
-  totalCents: number;
-  units: number;
-}
+import type { OrderListItem } from '../../lib/order';
+
+/** Pendientes y completados cuentan como venta; los cancelados, como devolución. */
+export type SaleRow = OrderListItem;
+const isSale = (r: SaleRow) => r.status !== 'cancelled';
+
+import { SHOP_TIME_ZONE } from '../../lib/format';
 
 /** Los días se cuentan en hora de España, no en la del navegador. */
-export const SHOP_TIME_ZONE = 'Europe/Madrid';
+export { SHOP_TIME_ZONE };
 
 const dayKeyFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: SHOP_TIME_ZONE,
@@ -42,8 +41,8 @@ export interface PeriodTotals {
 }
 
 function totals(rows: SaleRow[]): PeriodTotals {
-  const paid = rows.filter((r) => r.status === 'paid');
-  const refunded = rows.filter((r) => r.status === 'refunded');
+  const paid = rows.filter(isSale);
+  const refunded = rows.filter((r) => !isSale(r));
   const grossCents = rows.reduce((s, r) => s + r.totalCents, 0);
   const refundedCents = refunded.reduce((s, r) => s + r.totalCents, 0);
   const netCents = grossCents - refundedCents;
@@ -86,7 +85,7 @@ export function periodStats(rows: SaleRow[], days: number, now: string): PeriodS
     const key = dayKey(row.createdAt);
     if (inCurrent.has(key)) {
       current.push(row);
-      if (row.status === 'paid') {
+      if (isSale(row)) {
         const point = byDay.get(key)!;
         point.netCents += row.totalCents;
         point.orders += 1;

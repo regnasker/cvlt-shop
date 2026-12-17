@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { actions, isInputError } from 'astro:actions';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
@@ -19,11 +20,11 @@ import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { deliveryLabel, missingForFreeShipping, type ShippingSettings } from '../../lib/shipping';
 import { SIZES, availableSizes, defaultSize, filmLabel, type Product, type Size } from '../../lib/product';
 import { formatPrice } from '../../lib/format';
-import { startCheckout } from '../../lib/payments';
 import {
   addToCart,
   changeSize,
@@ -33,6 +34,7 @@ import {
   type ResolvedCartLine,
 } from '../../stores/cart';
 import AppProviders from '../AppProviders';
+import CustomerForm, { EMPTY_CUSTOMER, type CustomerErrors, type CustomerValues } from '../checkout/CustomerForm';
 import ProductImage from '../ProductImage';
 import { useCart } from '../useCart';
 
@@ -194,12 +196,63 @@ interface Props {
   shipping: ShippingSettings;
 }
 
+// Los datos del formulario sobreviven a una recarga (p. ej. tras un aviso de stock) en esta pestaña.
+const DETAILS_KEY = 'cvlt-checkout-details';
+const loadDetails = (): CustomerValues => {
+  try {
+    return { ...EMPTY_CUSTOMER, ...JSON.parse(sessionStorage.getItem(DETAILS_KEY) ?? '{}') };
+  } catch {
+    return EMPTY_CUSTOMER;
+  }
+};
+
+function Totals({ totals, missing, shipping }: { totals: ReturnType<typeof computeTotals>; missing: number | null; shipping: ShippingSettings }) {
+  return (
+    <>
+      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+        <Typography color="text.secondary">
+          Subtotal ({totals.itemCount} {totals.itemCount === 1 ? 'camiseta' : 'camisetas'})
+        </Typography>
+        <Typography>{formatPrice(totals.subtotalCents)}</Typography>
+      </Stack>
+      <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+        <Typography color="text.secondary">Envío</Typography>
+        <Typography>
+          {totals.itemCount > 0 && totals.shippingCents === 0 ? 'Gratis' : formatPrice(totals.shippingCents)}
+        </Typography>
+      </Stack>
+      {missing !== null && (
+        <Typography variant="caption" color="text.secondary">
+          Te faltan {formatPrice(missing)} para el envío gratis.
+        </Typography>
+      )}
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
+        <LocalShippingOutlinedIcon fontSize="small" />
+        <Typography variant="caption">{deliveryLabel(shipping)}</Typography>
+      </Stack>
+      <Divider />
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <Typography variant="h6" component="p">
+          Total
+        </Typography>
+        <Typography variant="h5" component="p">
+          {formatPrice(totals.totalCents)}
+        </Typography>
+      </Stack>
+    </>
+  );
+}
+
 function CheckoutView({ catalog, shipping }: Props) {
   const { lines, ready } = useCart(catalog);
   // Guardamos las DESmarcadas para que lo que se añada entre ya seleccionado.
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
+  const [step, setStep] = useState<'cart' | 'details'>('cart');
+  const [details, setDetails] = useState<CustomerValues>(EMPTY_CUSTOMER);
+  const [errors, setErrors] = useState<CustomerErrors>({});
+  const [formError, setFormError] = useState<{ message: string; stock?: boolean } | null>(null);
   const [paying, setPaying] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
 
   // Las líneas agotadas no se pueden pagar ni seleccionar.
   const selectable = lines.filter((l) => !l.soldOut);
@@ -207,6 +260,22 @@ function CheckoutView({ catalog, shipping }: Props) {
   const totals = computeTotals(selectedLines, shipping);
   const missing = totals.itemCount > 0 ? missingForFreeShipping(totals.subtotalCents, shipping) : null;
   const allSelected = selectable.length > 0 && selectedLines.length === selectable.length;
+
+  useEffect(() => setDetails(loadDetails()), []);
+  useEffect(() => {
+    if (ready) sessionStorage.setItem(DETAILS_KEY, JSON.stringify(details));
+  }, [details, ready]);
+  // Si la selección se queda vacía (p. ej. se vació la cesta en otra pestaña), vuelta a la cesta.
+  useEffect(() => {
+    if (step === 'details' && ready && totals.itemCount === 0) setStep('cart');
+  }, [step, ready, totals.itemCount]);
+
+  const goTo = (next: 'cart' | 'details') => {
+    setStep(next);
+    setFormError(null);
+    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => stepHeading.current?.focus());
+  };
 
   const toggle = (key: string) =>
     setDeselected((prev) => {
@@ -217,29 +286,140 @@ function CheckoutView({ catalog, shipping }: Props) {
   const toggleAll = () =>
     setDeselected(allSelected ? new Set(selectable.map((l) => l.key)) : new Set());
 
-  const pay = async () => {
+  const updateDetails = (patch: Partial<CustomerValues>) => {
+    setDetails((d) => ({ ...d, ...patch }));
+    setErrors((e) => {
+      const next = { ...e };
+      for (const k of Object.keys(patch) as (keyof CustomerValues)[]) delete next[k];
+      return next;
+    });
+  };
+
+  const pay = async (event: SubmitEvent) => {
+    event.preventDefault();
     setPaying(true);
-    setNotice(null);
-    try {
-      const result = await startCheckout(
-        selectedLines.map(({ productId, size, quantity }) => ({ productId, size, quantity })),
-      );
-      if (result.status === 'redirect') {
-        window.location.assign(result.url);
-        return;
-      }
-      setNotice(result.message);
-    } finally {
+    setFormError(null);
+    const { data, error } = await actions.checkout.placeOrder({
+      ...details,
+      lines: selectedLines.map(({ productId, size, quantity }) => ({ productId, size, quantity })),
+    });
+    if (error) {
       setPaying(false);
+      if (isInputError(error)) {
+        const fieldErrors = Object.fromEntries(
+          Object.entries(error.fields).map(([k, v]) => [k, v?.[0]]),
+        ) as CustomerErrors & { lines?: string };
+        setErrors(fieldErrors);
+        setFormError({ message: fieldErrors.lines ?? 'Revisa los campos marcados.' });
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus());
+      } else {
+        setFormError({ message: error.message, stock: error.code === 'CONFLICT' });
+      }
+      return;
     }
+    // Pagado: fuera de la cesta lo comprado (lo no seleccionado se queda) y al recibo.
+    removeLines(selectedLines.map((l) => l.key));
+    sessionStorage.removeItem(DETAILS_KEY);
+    window.location.assign(`/pedido/${data.token}`);
   };
 
   if (!ready) return <LinearProgress aria-label="Cargando cesta" />;
+
+  const testNotice = (
+    <Alert severity="info" variant="outlined">
+      <strong>Pago de prueba.</strong> El cobro con Stripe llegará pronto: ahora no se te cobrará nada,
+      pero el pedido se registra y recibirás el correo de confirmación.
+    </Alert>
+  );
+
+  if (step === 'details') {
+    return (
+      <Grid container spacing={4} sx={{ alignItems: 'flex-start' }}>
+        <Grid size={{ xs: 12, md: 7 }}>
+          <Stack spacing={3} component="form" id="checkout-form" onSubmit={pay} noValidate aria-labelledby="details-title">
+            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+              <Typography id="details-title" ref={stepHeading} tabIndex={-1} variant="h5" component="h2" sx={{ outline: 'none' }}>
+                Tus datos
+              </Typography>
+              <Button color="inherit" startIcon={<ArrowBackIcon />} onClick={() => goTo('cart')} disabled={paying}>
+                Volver a la cesta
+              </Button>
+            </Stack>
+            <CustomerForm values={details} errors={errors} disabled={paying} onChange={updateDetails} />
+          </Stack>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 5 }} sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
+          <Paper sx={{ p: 3 }} component="section" aria-labelledby="summary-title">
+            <Typography id="summary-title" variant="h5" component="h2" gutterBottom>
+              Tu pedido
+            </Typography>
+            <Stack spacing={1.5}>
+              <Stack spacing={1} component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
+                {selectedLines.map((l) => (
+                  <Stack key={l.key} component="li" direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                    <Box sx={{ width: 44, flexShrink: 0, bgcolor: '#0b0a0c', border: 1, borderColor: 'divider' }}>
+                      <ProductImage product={l.product} decorative />
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
+                        {l.product.name}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Talla {l.size} · {l.quantity} × {formatPrice(l.unitPriceCents)}
+                      </Typography>
+                    </Box>
+                    <Typography variant="body2" sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {formatPrice(l.lineTotalCents)}
+                    </Typography>
+                  </Stack>
+                ))}
+              </Stack>
+              <Divider />
+              <Totals totals={totals} missing={missing} shipping={shipping} />
+              {testNotice}
+              <Button
+                type="submit"
+                form="checkout-form"
+                variant="contained"
+                size="large"
+                startIcon={<LockOutlinedIcon />}
+                disabled={paying || totals.itemCount === 0}
+              >
+                {paying ? 'Procesando…' : `Confirmar y pagar ${formatPrice(totals.totalCents)}`}
+              </Button>
+              {formError && (
+                <Alert
+                  severity="error"
+                  action={
+                    formError.stock ? (
+                      // Recargar trae el stock actual; la cesta ajusta cantidades y el formulario se conserva.
+                      <Button color="inherit" size="small" onClick={() => window.location.reload()}>
+                        Revisar cesta
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {formError.message}
+                </Alert>
+              )}
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+                Pago seguro con Stripe · próximamente
+              </Typography>
+            </Stack>
+          </Paper>
+        </Grid>
+      </Grid>
+    );
+  }
 
   return (
     <Grid container spacing={4} sx={{ alignItems: 'flex-start' }}>
       <Grid size={{ xs: 12, md: 8 }}>
         <Stack spacing={3}>
+          <Typography ref={stepHeading} tabIndex={-1} variant="h5" component="h2" className="sr-only">
+            Tu cesta
+          </Typography>
           {lines.length === 0 ? (
             <Paper sx={{ p: 4, textAlign: 'center' }}>
               <Typography variant="h5" component="h2" gutterBottom>
@@ -300,52 +480,16 @@ function CheckoutView({ catalog, shipping }: Props) {
             Resumen
           </Typography>
           <Stack spacing={1.5}>
-            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-              <Typography color="text.secondary">
-                Subtotal ({totals.itemCount} {totals.itemCount === 1 ? 'camiseta' : 'camisetas'})
-              </Typography>
-              <Typography>{formatPrice(totals.subtotalCents)}</Typography>
-            </Stack>
-            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-              <Typography color="text.secondary">Envío</Typography>
-              <Typography>
-                {totals.itemCount > 0 && totals.shippingCents === 0
-                  ? 'Gratis'
-                  : formatPrice(totals.shippingCents)}
-              </Typography>
-            </Stack>
-            {missing !== null && (
-              <Typography variant="caption" color="text.secondary">
-                Te faltan {formatPrice(missing)} para el envío gratis.
-              </Typography>
-            )}
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
-              <LocalShippingOutlinedIcon fontSize="small" />
-              <Typography variant="caption">{deliveryLabel(shipping)}</Typography>
-            </Stack>
-            <Divider />
-            <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <Typography variant="h6" component="p">
-                Total
-              </Typography>
-              <Typography variant="h5" component="p">
-                {formatPrice(totals.totalCents)}
-              </Typography>
-            </Stack>
+            <Totals totals={totals} missing={missing} shipping={shipping} />
             <Button
               variant="contained"
               size="large"
               startIcon={<LockOutlinedIcon />}
-              disabled={totals.itemCount === 0 || paying}
-              onClick={pay}
+              disabled={totals.itemCount === 0}
+              onClick={() => goTo('details')}
             >
-              {paying ? 'Procesando…' : `Pagar ${formatPrice(totals.totalCents)}`}
+              Pagar {formatPrice(totals.totalCents)}
             </Button>
-            {notice && (
-              <Alert severity="info" onClose={() => setNotice(null)}>
-                {notice}
-              </Alert>
-            )}
             <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
               Pago seguro con Stripe · próximamente
             </Typography>

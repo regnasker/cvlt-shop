@@ -8,6 +8,8 @@ export const MOTIFS = ['moon', 'eye', 'spiral', 'hand'] as const;
 export type Motif = (typeof MOTIFS)[number];
 
 export const MAX_DISCOUNT_PERCENT = 90;
+/** Unidades máximas por talla en una misma compra. */
+export const MAX_QUANTITY = 10;
 
 /** Ilustración generada que se muestra cuando el producto no tiene imagen. */
 export interface ProductArt {

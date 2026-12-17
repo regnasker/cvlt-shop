@@ -1,9 +1,20 @@
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
-import { MAX_DISCOUNT_PERCENT, SIZES, type Size } from '../lib/product';
+import {
+  ORDER_FIELD_LIMITS as LIMIT,
+  ORDER_STATUSES,
+  POSTAL_CODE_RE,
+  PROVINCES,
+  normalizePhone,
+  provinceFromPostalCode,
+} from '../lib/order';
+import { MAX_DISCOUNT_PERCENT, MAX_QUANTITY, SIZES, type Size } from '../lib/product';
 import { SHIPPING_LIMITS } from '../lib/shipping';
 import { checkPassword, requireAdmin, signIn, signOut } from '../server/auth';
 import { InvalidImageError, deleteImage, saveImage } from '../server/images';
+import { sendOrderEmail } from '../server/mail';
+import { OrderRejectedError, getOrderByCode, placeOrder, setOrderStatus } from '../server/orders';
+import { allow } from '../server/rateLimit';
 import { saveShippingSettings } from '../server/settings';
 import {
   createProduct,
@@ -77,7 +88,140 @@ const shippingInput = z
     error: 'Indica un importe mayor que 0 o desactiva el envío gratis',
   });
 
+const text = (max: number, required?: string) => {
+  const base = z.string().trim().max(max, `Máximo ${max} caracteres`);
+  return required ? base.min(1, required) : base.default('');
+};
+const postalCode = z.string().trim().regex(POSTAL_CODE_RE, 'Código postal no válido (5 cifras)');
+const isProvince = (v: string) => (PROVINCES as readonly string[]).includes(v);
+const province = z.string({ error: 'Elige la provincia' }).refine(isProvince, 'Elige la provincia');
+
+/** Campos en plano: los errores de Astro se agrupan por el primer nivel del path. */
+const orderInput = z
+  .object({
+    lines: z
+      .array(
+        z.object({
+          productId: z.string().min(1).max(100),
+          size: z.enum(SIZES),
+          quantity: z.number().int().min(1).max(MAX_QUANTITY),
+        }),
+      )
+      .min(1, 'No has seleccionado ninguna camiseta')
+      .max(50, 'Demasiadas líneas en un mismo pedido'),
+    email: z.email({ error: 'Email no válido' }).trim().max(LIMIT.email),
+    firstName: text(LIMIT.firstName, 'Escribe tu nombre'),
+    lastName: text(LIMIT.lastName, 'Escribe tus apellidos'),
+    phone: z.string().transform((v, ctx) => {
+      const phone = normalizePhone(v);
+      if (!phone) {
+        ctx.addIssue({ code: 'custom', message: 'Teléfono no válido (9 cifras, o con prefijo +XX)' });
+        return z.NEVER;
+      }
+      return phone;
+    }),
+    phoneConsent: z.boolean().refine((v) => v, 'Necesitamos tu permiso para dárselo al transportista'),
+    street: text(LIMIT.street, 'Escribe la calle y el número'),
+    extra: text(LIMIT.extra),
+    city: text(LIMIT.city, 'Escribe la ciudad'),
+    province,
+    postalCode,
+    billingDifferent: z.boolean(),
+    billingName: text(LIMIT.billingName),
+    billingTaxId: text(LIMIT.taxId),
+    billingStreet: text(LIMIT.street),
+    billingExtra: text(LIMIT.extra),
+    billingCity: text(LIMIT.city),
+    billingProvince: z.string().default(''),
+    billingPostalCode: z.string().trim().default(''),
+  })
+  .check(
+    z.superRefine(
+      (d, ctx) => {
+        // Con `when` corre aunque otros campos hayan fallado (así salen todos los errores a la
+        // vez), de modo que aquí los valores pueden venir sin validar: se comprueba el tipo.
+        const failed = new Set(ctx.issues.map((i) => String(i.path?.[0])));
+        const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+        const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+        // El CP manda: si no casa con la provincia, el paquete se pierde.
+        const matches = (cpField: string, cp: string, prov: string) => {
+          const expected = provinceFromPostalCode(cp);
+          if (expected && expected !== prov) issue(cpField, `Este código postal es de ${expected}`);
+        };
+        if (!failed.has('postalCode') && !failed.has('province')) matches('postalCode', str(d.postalCode), str(d.province));
+        if (d.billingDifferent !== true) return;
+
+        const required: [string, string][] = [
+          ['billingName', 'Escribe el nombre o la razón social'],
+          ['billingStreet', 'Escribe la calle y el número'],
+          ['billingCity', 'Escribe la ciudad'],
+        ];
+        for (const [field, message] of required) {
+          if (!failed.has(field) && !str(d[field as keyof typeof d])) issue(field, message);
+        }
+        const prov = str(d.billingProvince);
+        const cp = str(d.billingPostalCode);
+        if (!isProvince(prov)) issue('billingProvince', 'Elige la provincia');
+        if (!POSTAL_CODE_RE.test(cp)) issue('billingPostalCode', 'Código postal no válido (5 cifras)');
+        else matches('billingPostalCode', cp, prov);
+      },
+      { when: (payload) => typeof payload.value === 'object' && payload.value !== null },
+    ),
+  );
+
 export const server = {
+  checkout: {
+    /**
+     * Pago SIMULADO: registra el pedido como pagado sin cobrar. Con Stripe, este paso creará la
+     * sesión de pago y el pedido se registrará en el webhook al confirmarse el cobro.
+     */
+    placeOrder: defineAction({
+      input: orderInput,
+      handler: async (input, ctx) => {
+        let ip = 'desconocida';
+        try {
+          ip = ctx.clientAddress;
+        } catch {
+          // Sin IP (p. ej. detrás de un proxy sin cabeceras): límite común.
+        }
+        if (!allow(`order:${ip}`, 5, 10 * 60_000)) {
+          throw new ActionError({
+            code: 'TOO_MANY_REQUESTS',
+            message: 'Demasiados pedidos seguidos. Espera unos minutos y vuelve a intentarlo.',
+          });
+        }
+        const address = (prefix: '' | 'billing') => {
+          const f = (name: string) => {
+            const key = prefix ? `${prefix}${name[0].toUpperCase()}${name.slice(1)}` : name;
+            return String(input[key as keyof typeof input] ?? '');
+          };
+          return { street: f('street'), extra: f('extra'), city: f('city'), province: f('province'), postalCode: f('postalCode') };
+        };
+        try {
+          const { order, token } = placeOrder({
+            lines: input.lines,
+            email: input.email,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            phone: input.phone,
+            shippingAddress: address(''),
+            billing: input.billingDifferent
+              ? { ...address('billing'), name: input.billingName, taxId: input.billingTaxId.toUpperCase() }
+              : null,
+          });
+          // Sin await: el correo no retrasa la confirmación; el resultado queda anotado en el pedido.
+          void sendOrderEmail(order, ctx.url.origin);
+          return { code: order.code, token };
+        } catch (error) {
+          if (error instanceof OrderRejectedError) {
+            throw new ActionError({ code: 'CONFLICT', message: error.message });
+          }
+          throw error;
+        }
+      },
+    }),
+  },
+
   admin: {
     login: defineAction({
       input: z.object({ password: z.string() }),
@@ -170,6 +314,38 @@ export const server = {
         await requireAdmin(ctx);
         saveShippingSettings(input);
         return input;
+      },
+    }),
+
+    setOrderStatus: defineAction({
+      input: z.object({ code: z.string().min(1).max(20), status: z.enum(ORDER_STATUSES) }),
+      handler: async ({ code, status }, ctx) => {
+        await requireAdmin(ctx);
+        try {
+          const order = setOrderStatus(code, status);
+          if (!order) throw new ActionError({ code: 'NOT_FOUND', message: 'El pedido no existe.' });
+          return order;
+        } catch (error) {
+          if (error instanceof OrderRejectedError) {
+            throw new ActionError({ code: 'CONFLICT', message: error.message });
+          }
+          throw error;
+        }
+      },
+    }),
+
+    resendOrderEmail: defineAction({
+      input: z.object({ code: z.string().min(1).max(20) }),
+      handler: async ({ code }, ctx) => {
+        await requireAdmin(ctx);
+        const order = getOrderByCode(code);
+        if (!order) throw new ActionError({ code: 'NOT_FOUND', message: 'El pedido no existe.' });
+        await sendOrderEmail(order, ctx.url.origin);
+        const after = getOrderByCode(code)!;
+        if (after.emailError) {
+          throw new ActionError({ code: 'INTERNAL_SERVER_ERROR', message: `No se pudo enviar: ${after.emailError}` });
+        }
+        return { sentAt: after.emailSentAt };
       },
     }),
 

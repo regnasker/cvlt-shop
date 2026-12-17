@@ -1,0 +1,14 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminOrders, { TAB_PARAM, type OrdersTab } from '../../../components/admin/islands/AdminOrders';
+import { listOrders } from '../../../server/orders';
+
+// La pestaña viene en la URL (?estado=pendientes…) para que el servidor pinte la misma que el navegador.
+const param = Astro.url.searchParams.get('estado');
+const initialTab = ((Object.entries(TAB_PARAM) as [OrdersTab, string][]).find(([, v]) => v === param)?.[0] ??
+  'pending') as OrdersTab;
+---
+
+<AdminLayout title="Pedidos">
+  <AdminOrders client:load orders={listOrders()} initialTab={initialTab} />
+</AdminLayout>

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DATABASE_PATH } from 'astro:env/server';
-import { seedDemoOrders, seedProducts } from './seed';
+import { seedProducts } from './seed';
 
 const SCHEMA_V1 = /* sql */ `
   CREATE TABLE products (
@@ -34,7 +34,7 @@ const SCHEMA_V1 = /* sql */ `
     PRIMARY KEY (product_id, size)
   );
 
-  -- Ventas. Hoy solo hay datos de ejemplo; el webhook de Stripe escribirá aquí.
+  -- Ventas (esquema inicial; la v3 lo sustituye).
   CREATE TABLE orders (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at     TEXT NOT NULL,
@@ -66,12 +66,10 @@ const SCHEMA_V1 = /* sql */ `
  * Solo se añaden al final; nunca se edita una ya publicada.
  */
 const MIGRATIONS: ((conn: DatabaseSync) => void)[] = [
-  // v1: catálogo, stock y pedidos.
+  // v1: catálogo, stock y pedidos. (Hasta la v3 también sembraba ventas de ejemplo en desarrollo.)
   (conn) => {
     conn.exec(SCHEMA_V1);
     seedProducts(conn);
-    // Ventas inventadas solo en desarrollo, para poder ver el dashboard.
-    if (import.meta.env.DEV) seedDemoOrders(conn);
   },
   // v2: ajustes de la tienda (portes de envío). Sin fila = valores por defecto.
   (conn) => {
@@ -81,6 +79,59 @@ const MIGRATIONS: ((conn: DatabaseSync) => void)[] = [
         value      TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       );`);
+  },
+  // v3: pedidos reales desde la pasarela (datos de cliente, dirección, código y estados
+  // pendiente/completado/cancelado). Se borran las ventas de ejemplo; las tablas antiguas
+  // solo podían contener esas, pero se comprueba antes de tirarlas.
+  (conn) => {
+    const real = conn.prepare('SELECT COUNT(*) AS n FROM orders WHERE is_demo = 0').get() as { n: number };
+    if (real.n > 0) throw new Error(`Migración 3: hay ${real.n} pedidos que no son de ejemplo; revísalos a mano.`);
+    conn.exec(`
+      DROP TABLE order_items;
+      DROP TABLE orders;
+      CREATE TABLE orders (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        code              TEXT NOT NULL UNIQUE,    -- visible: CVLT-XXXXXX
+        access_token      TEXT NOT NULL UNIQUE,    -- secreto: URL del recibo /pedido/<token>
+        status            TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'cancelled')),
+        created_at        TEXT NOT NULL,
+        completed_at      TEXT,
+        cancelled_at      TEXT,
+        email             TEXT NOT NULL,
+        first_name        TEXT NOT NULL,
+        last_name         TEXT NOT NULL,
+        phone             TEXT NOT NULL,           -- E.164
+        phone_consent_at  TEXT NOT NULL,           -- permiso para dárselo al transportista
+        ship_street       TEXT NOT NULL,
+        ship_extra        TEXT NOT NULL DEFAULT '',
+        ship_city         TEXT NOT NULL,
+        ship_province     TEXT NOT NULL,
+        ship_postal_code  TEXT NOT NULL,
+        billing           TEXT,                    -- JSON; NULL = la misma que la de envío
+        subtotal_cents    INTEGER NOT NULL,
+        shipping_cents    INTEGER NOT NULL,
+        total_cents       INTEGER NOT NULL,
+        delivery_min_days INTEGER NOT NULL,        -- plazo prometido al comprar
+        delivery_max_days INTEGER NOT NULL,
+        payment_method    TEXT NOT NULL,           -- 'simulated' hasta que llegue Stripe
+        email_sent_at     TEXT,
+        email_error       TEXT
+      );
+      CREATE INDEX orders_created_at ON orders (created_at);
+      CREATE INDEX orders_status ON orders (status, created_at);
+
+      -- Nombre, película y precio copiados: el pedido no cambia si se edita o borra el producto.
+      CREATE TABLE order_items (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id         INTEGER NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+        product_id       TEXT,
+        product_name     TEXT NOT NULL,
+        product_film     TEXT NOT NULL DEFAULT '',
+        size             TEXT NOT NULL,
+        quantity         INTEGER NOT NULL CHECK (quantity > 0),
+        unit_price_cents INTEGER NOT NULL
+      );
+      CREATE INDEX order_items_order ON order_items (order_id);`);
   },
 ];
 

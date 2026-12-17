@@ -29,12 +29,14 @@
     "@types/react-dom": "^19.3.0",
     "astro": "^7.5.2",
     "nanostores": "^1.5.5",
+    "nodemailer": "^10.6.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "^6.0.3"
   }
 }

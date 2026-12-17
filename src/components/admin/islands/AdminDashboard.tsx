@@ -2,8 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import Grid from '@mui/material/Grid';
+import Link from '@mui/material/Link';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -17,29 +17,16 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ReplayIcon from '@mui/icons-material/Replay';
-import { formatPrice } from '../../../lib/format';
+import { formatDateTime, formatPrice } from '../../../lib/format';
 import AdminShell from '../AdminShell';
+import OrderStatusChip from '../OrderStatusChip';
 import RevenueChart, { RevenueTable } from '../RevenueChart';
-import { SHOP_TIME_ZONE, change, periodStats, type SaleRow } from '../salesStats';
+import { change, periodStats, type SaleRow } from '../salesStats';
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
 
-// Colores de estado reservados: siempre con icono + texto, nunca solos.
-const STATUS = {
-  paid: { label: 'Pagado', color: '#0aac23', icon: <CheckCircleIcon fontSize="small" /> },
-  refunded: { label: 'Reembolsado', color: '#f18a59', icon: <ReplayIcon fontSize="small" /> },
-} as const;
-
-const saleDate = new Intl.DateTimeFormat('es-ES', {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: SHOP_TIME_ZONE,
-});
+const saleDate = { format: (d: Date) => formatDateTime(d.toISOString(), 'short-no-year') };
 const hideOnPhone = { display: { xs: 'none', sm: 'table-cell' } } as const;
 const percent = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 0 });
 const integer = new Intl.NumberFormat('es-ES');
@@ -91,10 +78,9 @@ interface Props {
   orders: SaleRow[];
   /** Instante de referencia del servidor (evita desajustes al hidratar). */
   now: string;
-  isDemo: boolean;
 }
 
-function Dashboard({ orders, now, isDemo }: Props) {
+function Dashboard({ orders, now }: Props) {
   const [range, setRange] = useState<Range>(30);
   const [showTable, setShowTable] = useState(false);
   const stats = useMemo(() => periodStats(orders, range, now), [orders, range, now]);
@@ -103,10 +89,10 @@ function Dashboard({ orders, now, isDemo }: Props) {
 
   return (
     <Stack spacing={3}>
-      {isDemo && (
+      {orders.length === 0 && (
         <Alert severity="info" variant="outlined">
-          <strong>Datos de ejemplo.</strong> Estos pedidos se generaron automáticamente en
-          desarrollo. Las ventas reales aparecerán aquí cuando se conecte el pago con Stripe.
+          <strong>Aún no hay pedidos.</strong> Aparecerán aquí en cuanto alguien pague desde la tienda
+          (por ahora el pago es simulado: no se cobra nada).
         </Alert>
       )}
 
@@ -135,14 +121,14 @@ function Dashboard({ orders, now, isDemo }: Props) {
         </Typography>
         <Delta value={change(cur.netCents, prev.netCents)} range={range} />
         <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-          {formatPrice(cur.grossCents)} vendidos − {formatPrice(cur.refundedCents)} reembolsados
+          {formatPrice(cur.grossCents)} vendidos − {formatPrice(cur.refundedCents)} cancelados
         </Typography>
       </Paper>
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <StatTile
-            label="Pedidos pagados"
+            label="Pedidos"
             value={integer.format(cur.paidOrders)}
             delta={<Delta value={change(cur.paidOrders, prev.paidOrders)} range={range} />}
           />
@@ -163,7 +149,7 @@ function Dashboard({ orders, now, isDemo }: Props) {
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
           <StatTile
-            label="Reembolsos"
+            label="Cancelaciones"
             value={formatPrice(cur.refundedCents)}
             delta={
               <Delta value={change(cur.refundedCents, prev.refundedCents)} upIsGood={false} range={range} />
@@ -179,7 +165,7 @@ function Dashboard({ orders, now, isDemo }: Props) {
               Ingresos netos por día
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Pedidos pagados, sin reembolsos
+              Pedidos pendientes y completados, sin cancelaciones
             </Typography>
           </Box>
           <Button size="small" color="inherit" onClick={() => setShowTable((s) => !s)} aria-pressed={showTable}>
@@ -190,9 +176,14 @@ function Dashboard({ orders, now, isDemo }: Props) {
       </Paper>
 
       <Paper sx={{ p: { xs: 2, md: 3 } }}>
-        <Typography variant="h6" component="h2" gutterBottom>
-          Últimas ventas
-        </Typography>
+        <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+          <Typography variant="h6" component="h2">
+            Últimas ventas
+          </Typography>
+          <Button size="small" color="inherit" href="/cvltist/pedidos">
+            Ver todos los pedidos
+          </Button>
+        </Stack>
         {latest.length === 0 ? (
           <Typography color="text.secondary">Sin ventas en este periodo.</Typography>
         ) : (
@@ -212,26 +203,24 @@ function Dashboard({ orders, now, isDemo }: Props) {
               </TableHead>
               <TableBody>
                 {latest.map((o) => {
-                  const status = STATUS[o.status];
-                  const statusChip = (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      icon={status.icon}
-                      label={status.label}
-                      sx={{ '& .MuiChip-icon': { color: status.color } }}
-                    />
-                  );
+                  const statusChip = <OrderStatusChip status={o.status} />;
                   return (
-                    <TableRow key={o.id} hover>
-                      <TableCell sx={{ ...hideOnPhone, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
-                        #{o.id}
+                    <TableRow key={o.code} hover>
+                      <TableCell sx={{ ...hideOnPhone, whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
+                        <Link href={`/cvltist/pedidos/${o.code}`} color="inherit">
+                          {o.code}
+                        </Link>
                       </TableCell>
                       <TableCell sx={{ ...hideOnPhone, whiteSpace: 'nowrap' }}>
                         {saleDate.format(new Date(o.createdAt))}
                       </TableCell>
                       <TableCell>
-                        <Box sx={{ whiteSpace: { sm: 'nowrap' } }}>{o.customerName}</Box>
+                        <Box sx={{ whiteSpace: { sm: 'nowrap' } }}>
+                          {/* En móvil no hay columna de código: el enlace va en el nombre. */}
+                          <Link href={`/cvltist/pedidos/${o.code}`} color="inherit" underline="hover">
+                            {o.customerName}
+                          </Link>
+                        </Box>
                         {/* En móvil la fecha y las unidades van bajo el cliente. */}
                         <Typography variant="caption" color="text.secondary" sx={{ display: { sm: 'none' } }}>
                           {saleDate.format(new Date(o.createdAt))} · {o.units} uds.

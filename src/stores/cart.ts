@@ -1,10 +1,10 @@
 // Estado del carrito compartido entre islas de React (Astro no permite Context
 // entre islas). Persistido en localStorage y sincronizado entre pestañas.
 import { persistentJSON } from '@nanostores/persistent';
-import { finalPriceCents, type Product, type Size } from '../lib/product';
+import { MAX_QUANTITY, finalPriceCents, type Product, type Size } from '../lib/product';
 import { shippingCents, type ShippingSettings } from '../lib/shipping';
 
-export const MAX_QUANTITY = 10;
+export { MAX_QUANTITY };
 
 /** Solo guardamos referencias: precio y stock se leen siempre del catálogo. */
 export interface CartLine {

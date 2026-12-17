@@ -1,0 +1,31 @@
+---
+// Recibo del pedido. La URL lleva un token secreto (no el código, que va en el correo y se
+// dicta por teléfono): quien tenga el enlace ve los datos de envío, así que no se indexa ni se
+// cachea (cabeceras en el middleware).
+import Layout from '../../layouts/Layout.astro';
+import OrderReceipt from '../../components/islands/OrderReceipt';
+import { getOrderByToken } from '../../server/orders';
+import { listProducts } from '../../server/products';
+
+const order = getOrderByToken(Astro.params.token ?? '');
+if (!order) Astro.response.status = 404;
+const ids = new Set(order?.items.map((i) => i.productId));
+const products = order ? listProducts().filter((p) => ids.has(p.id)) : [];
+---
+
+<Layout title={order ? `Pedido ${order.code}` : 'Pedido no encontrado'}>
+  {
+    order ? (
+      <OrderReceipt client:load order={order} products={products} />
+    ) : (
+      <header class="page-head">
+        <p class="overline">Error 404</p>
+        <h1 class="display">Pedido no encontrado</h1>
+        <p class="lede">
+          El enlace no es correcto o está incompleto. Abre el del correo de confirmación, o escríbenos con tu
+          código de pedido.
+        </p>
+      </header>
+    )
+  }
+</Layout>

@@ -1,9 +1,8 @@
-// Datos iniciales. El catálogo se siembra siempre (base vacía); los pedidos de
-// ejemplo solo en desarrollo y marcados con is_demo = 1.
+// Catálogo inicial (se siembra la primera vez que se crea la base).
 // Películas de terror clásicas de dominio público (al menos en EE. UU.);
 // revisar derechos por país antes de vender.
 import type { DatabaseSync } from 'node:sqlite';
-import { SIZES, finalPriceCents, type ProductArt, type Size } from '../lib/product';
+import { SIZES, type ProductArt, type Size } from '../lib/product';
 
 interface SeedProduct {
   id: string;
@@ -178,55 +177,6 @@ export function seedProducts(db: DatabaseSync): void {
     );
     for (const size of SIZES) {
       stock.run(p.id, size, p.sizes.includes(size) ? 2 + Math.floor(rand() * 24) : 0);
-    }
-  }
-}
-
-const FIRST = ['Lucía', 'Martín', 'Irene', 'Hugo', 'Carmen', 'Álex', 'Noa', 'Diego', 'Vera', 'Bruno', 'Elena', 'Íker', 'Julia', 'Marco', 'Sara', 'Pablo'];
-const LAST = ['García', 'Romero', 'Navarro', 'Castillo', 'Ortega', 'Vidal', 'Molina', 'Herrera', 'Soler', 'Ibarra', 'Prieto', 'Campos'];
-
-export function seedDemoOrders(db: DatabaseSync, days = 120): void {
-  const rand = rng(666);
-  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
-  const insertOrder = db.prepare(`
-    INSERT INTO orders (created_at, customer_name, customer_email, status, subtotal_cents,
-                        shipping_cents, total_cents, is_demo)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1)`);
-  const insertItem = db.prepare(`
-    INSERT INTO order_items (order_id, product_id, product_name, size, quantity, unit_price_cents)
-    VALUES (?, ?, ?, ?, ?, ?)`);
-  const now = Date.now();
-  for (let d = days; d >= 0; d--) {
-    const day = new Date(now - d * 86_400_000);
-    const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
-    // Tendencia creciente suave + más ventas en fin de semana.
-    const expected = 1 + (days - d) / 50 + (weekend ? 1.5 : 0);
-    const count = Math.floor(rand() * expected * 1.6);
-    for (let n = 0; n < count; n++) {
-      const at = new Date(day);
-      at.setUTCHours(8 + Math.floor(rand() * 15), Math.floor(rand() * 60), Math.floor(rand() * 60));
-      if (at.getTime() > now) continue;
-      const items = Array.from({ length: 1 + Math.floor(rand() * rand() * 3.5) }, () => {
-        const p = pick(CATALOG);
-        return {
-          p,
-          size: pick(p.sizes),
-          quantity: rand() < 0.85 ? 1 : 2,
-          unit: finalPriceCents({ priceCents: p.priceCents, discountPercent: p.discountPercent ?? 0 }),
-        };
-      });
-      const subtotal = items.reduce((s, i) => s + i.unit * i.quantity, 0);
-      const shipping = subtotal >= 6000 ? 0 : 495;
-      const first = pick(FIRST);
-      const last = pick(LAST);
-      const email = `${first}.${last}`.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-      const { lastInsertRowid } = insertOrder.run(
-        at.toISOString(), `${first} ${last}`, `${email}@example.com`,
-        rand() < 0.06 ? 'refunded' : 'paid', subtotal, shipping, subtotal + shipping,
-      );
-      for (const i of items) {
-        insertItem.run(lastInsertRowid, i.p.id, i.p.name, i.size, i.quantity, i.unit);
-      }
     }
   }
 }

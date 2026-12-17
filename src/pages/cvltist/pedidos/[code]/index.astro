@@ -1,0 +1,19 @@
+---
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import AdminOrderDetail from '../../../../components/admin/islands/AdminOrderDetail';
+import { getOrderByCode, getOrderToken } from '../../../../server/orders';
+import { listProducts } from '../../../../server/products';
+
+const order = getOrderByCode(Astro.params.code ?? '');
+if (!order) return Astro.redirect('/cvltist/pedidos');
+const liveProductIds = listProducts().map((p) => p.id);
+---
+
+<AdminLayout title={`Pedido ${order.code}`}>
+  <AdminOrderDetail
+    client:load
+    order={order}
+    liveProductIds={liveProductIds}
+    receiptPath={`/pedido/${getOrderToken(order.code)}`}
+  />
+</AdminLayout>

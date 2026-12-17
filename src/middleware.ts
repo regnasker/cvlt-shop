@@ -11,9 +11,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return context.redirect(`/cvltist/login?next=${encodeURIComponent(pathname)}`);
   }
   const response = await next();
-  if (isAdminPage) {
+  // El recibo (/pedido/<token>) lleva datos personales y el token es la llave: ni caché, ni
+  // buscadores, ni Referer hacia otras webs.
+  const isReceipt = pathname.startsWith('/pedido/');
+  if (isAdminPage || isReceipt) {
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('X-Robots-Tag', 'noindex');
   }
+  if (isReceipt) response.headers.set('Referrer-Policy', 'no-referrer');
   return response;
 });
