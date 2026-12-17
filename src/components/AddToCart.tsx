@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Button from '@mui/material/Button';
+import Portal from '@mui/material/Portal';
 import Snackbar from '@mui/material/Snackbar';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
@@ -73,25 +74,29 @@ export default function AddToCart({ product, size = 'small' }: Props) {
       >
         {soldOut ? 'Agotada' : 'Añadir a la cesta'}
       </Button>
-      <Snackbar
-        open={open}
-        autoHideDuration={2500}
-        onClose={() => setOpen(false)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="success"
-          variant="filled"
+      {/* En <body>: el transform del hover de ProductCard haría que el position: fixed del aviso
+          se colocase respecto a la tarjeta en vez de respecto a la ventana. */}
+      <Portal>
+        <Snackbar
+          open={open}
+          autoHideDuration={2500}
           onClose={() => setOpen(false)}
-          action={
-            <Button color="inherit" size="small" href="/checkout">
-              Ver cesta
-            </Button>
-          }
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         >
-          {product.name} · talla {selected} añadida
-        </Alert>
-      </Snackbar>
+          <Alert
+            severity="success"
+            variant="filled"
+            onClose={() => setOpen(false)}
+            action={
+              <Button color="inherit" size="small" href="/checkout" sx={{ whiteSpace: 'nowrap' }}>
+                Ver cesta
+              </Button>
+            }
+          >
+            {product.name} · talla {selected} añadida
+          </Alert>
+        </Snackbar>
+      </Portal>
     </Stack>
   );
 }
