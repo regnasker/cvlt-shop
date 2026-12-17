@@ -1,0 +1,40 @@
+---
+import '@fontsource/anton';
+import '@fontsource/special-elite';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/700.css';
+import '../styles/global.css';
+import Header from '../components/islands/Header';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'Camisetas de cine de culto y terror clásico. Serigrafía artesanal, ediciones limitadas.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0a0c" />
+    <meta name="description" content={description} />
+    <meta name="generator" content={Astro.generator} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · CVLT</title>
+  </head>
+  <body>
+    <Header client:load currentPath={Astro.url.pathname} />
+    <main class="page">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      CVLT · camisetas de cine maldito · {new Date().getFullYear()}
+    </footer>
+  </body>
+</html>

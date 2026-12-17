@@ -1,0 +1,26 @@
+---
+import Layout from '../layouts/Layout.astro';
+import LatestRelease from '../components/islands/LatestRelease';
+import ProductGrid from '../components/islands/ProductGrid';
+import { getLatestProduct, productsByRelease } from '../data/products';
+
+const latest = getLatestProduct();
+const recent = productsByRelease.slice(1, 5);
+---
+
+<Layout title="Última novedad">
+  <section aria-label="Última novedad">
+    <LatestRelease client:load product={latest} />
+  </section>
+
+  <section class="section" aria-labelledby="recent-title">
+    <div class="section-head">
+      <div>
+        <p class="overline">También en la cripta</p>
+        <h2 id="recent-title" class="display display--sm">Lanzamientos recientes</h2>
+      </div>
+      <a class="text-link" href="/camisetas">Ver todas →</a>
+    </div>
+    <ProductGrid client:visible products={recent} />
+  </section>
+</Layout>

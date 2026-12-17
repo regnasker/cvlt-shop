@@ -1,0 +1,17 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Checkout from '../components/islands/Checkout';
+import { productsByRelease } from '../data/products';
+---
+
+<Layout title="Pasarela de pago">
+  <header class="page-head">
+    <p class="overline">Paso final del ritual</p>
+    <h1 class="display">Pasarela de pago</h1>
+    <p class="lede">
+      Marca las camisetas que quieres pagar ahora; las que desmarques se quedan guardadas en tu
+      cesta.
+    </p>
+  </header>
+  <Checkout client:load catalog={productsByRelease} />
+</Layout>
