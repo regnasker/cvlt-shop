@@ -4,11 +4,11 @@ import Divider from '@mui/material/Divider';
 import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import type { Product } from '../../data/products';
-import { formatPrice } from '../../lib/format';
+import { filmLabel, type Product } from '../../lib/product';
+import Price from '../Price';
 import AppProviders from '../AppProviders';
 import AddToCart from '../AddToCart';
-import ShirtArt from '../ShirtArt';
+import ProductImage from '../ProductImage';
 
 // timeZone fijo: servidor y navegador deben producir el mismo texto al hidratar.
 const releaseDate = new Intl.DateTimeFormat('es-ES', {
@@ -33,7 +33,7 @@ export default function LatestRelease({ product }: { product: Product }) {
               '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
             }}
           >
-            <ShirtArt product={product} />
+            <ProductImage product={product} />
           </Box>
         </Grid>
         <Grid size={{ xs: 12, md: 6 }}>
@@ -44,20 +44,27 @@ export default function LatestRelease({ product }: { product: Product }) {
                 Drop del {releaseDate.format(new Date(product.releasedAt))}
               </Typography>
             </Stack>
-            <Typography variant="overline" color="primary.light" sx={{ fontSize: 14 }}>
-              {product.film} · {product.year} · {product.director}
-            </Typography>
-            <Typography variant="h1" component="h1" sx={{ fontSize: { xs: 48, md: 72 } }}>
+            {product.film && (
+              <Typography variant="overline" color="primary.light" sx={{ fontSize: 14 }}>
+                {[filmLabel(product), product.director].filter(Boolean).join(' · ')}
+              </Typography>
+            )}
+            <Typography variant="h1" component="h1" sx={{ fontSize: { xs: 48, md: 72 }, lineHeight: 1.12 }}>
               {product.name}
             </Typography>
-            <Typography variant="h6" component="p" color="text.secondary" sx={{ fontStyle: 'italic', textTransform: 'none', fontFamily: 'inherit', fontWeight: 400 }}>
-              “{product.tagline}”
-            </Typography>
+            {product.tagline && (
+              <Typography
+                variant="h6"
+                component="p"
+                color="text.secondary"
+                sx={{ fontStyle: 'italic', textTransform: 'none', fontFamily: 'inherit', fontWeight: 400 }}
+              >
+                “{product.tagline}”
+              </Typography>
+            )}
             <Typography color="text.secondary">{product.description}</Typography>
             <Divider />
-            <Typography variant="h3" component="p">
-              {formatPrice(product.priceCents)}
-            </Typography>
+            <Price product={product} variant="h3" />
             <Box sx={{ maxWidth: 420 }}>
               <AddToCart product={product} size="large" />
             </Box>

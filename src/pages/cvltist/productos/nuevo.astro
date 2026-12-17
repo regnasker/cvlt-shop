@@ -1,0 +1,17 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminProductEditor from '../../../components/admin/islands/AdminProductEditor';
+import { listProducts } from '../../../server/products';
+
+const featured = listProducts().find((p) => p.isFeatured) ?? null;
+const today = new Date().toISOString().slice(0, 10);
+---
+
+<AdminLayout title="Nueva camiseta">
+  <AdminProductEditor
+    client:load
+    product={null}
+    currentFeaturedName={featured?.name ?? null}
+    today={today}
+  />
+</AdminLayout>

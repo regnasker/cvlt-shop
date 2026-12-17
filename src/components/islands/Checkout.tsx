@@ -19,12 +19,11 @@ import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import type { Product, Size } from '../../data/products';
+import { SIZES, availableSizes, defaultSize, filmLabel, type Product, type Size } from '../../lib/product';
 import { formatPrice } from '../../lib/format';
 import { startCheckout } from '../../lib/payments';
 import {
   FREE_SHIPPING_FROM_CENTS,
-  MAX_QUANTITY,
   addToCart,
   changeSize,
   computeTotals,
@@ -33,10 +32,8 @@ import {
   type ResolvedCartLine,
 } from '../../stores/cart';
 import AppProviders from '../AppProviders';
-import ShirtArt from '../ShirtArt';
+import ProductImage from '../ProductImage';
 import { useCart } from '../useCart';
-
-const defaultSize = (p: Product): Size => (p.sizes.includes('M') ? 'M' : p.sizes[0]);
 
 function CartLineRow({
   line,
@@ -47,7 +44,7 @@ function CartLineRow({
   selected: boolean;
   onToggle: () => void;
 }) {
-  const { product, key, size, quantity } = line;
+  const { product, key, size, quantity, soldOut } = line;
   return (
     <Box
       sx={{
@@ -61,12 +58,13 @@ function CartLineRow({
       }}
     >
       <Checkbox
-        checked={selected}
+        checked={selected && !soldOut}
+        disabled={soldOut}
         onChange={onToggle}
         slotProps={{ input: { 'aria-label': `Incluir ${product.name} en el pago` } }}
       />
       <Box sx={{ bgcolor: '#0b0a0c', border: 1, borderColor: 'divider' }}>
-        <ShirtArt product={product} decorative />
+        <ProductImage product={product} decorative />
       </Box>
       <Stack spacing={1} sx={{ minWidth: 0 }}>
         <Box>
@@ -74,20 +72,34 @@ function CartLineRow({
             {product.name}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            {product.film} · {product.year} · {formatPrice(product.priceCents)}/ud.
+            {[filmLabel(product), `${formatPrice(line.unitPriceCents)}/ud.`].filter(Boolean).join(' · ')}
           </Typography>
+          {soldOut && (
+            <Typography variant="caption" color="warning.light" component="p" sx={{ fontWeight: 700 }}>
+              La talla {size} se ha agotado: elige otra o elimínala.
+            </Typography>
+          )}
+          {line.adjusted && (
+            <Typography variant="caption" color="warning.light" component="p" sx={{ fontWeight: 700 }}>
+              Solo quedan {line.maxQuantity} en talla {size}; hemos ajustado la cantidad.
+            </Typography>
+          )}
         </Box>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
           <Select
             size="small"
             value={size}
-            onChange={(e) => changeSize(key, e.target.value as Size)}
+            onChange={(e) => {
+              const next = e.target.value as Size;
+              changeSize(key, next, product.stock[next]);
+            }}
             inputProps={{ 'aria-label': `Talla de ${product.name}` }}
             sx={{ minWidth: 76 }}
           >
-            {product.sizes.map((s) => (
-              <MenuItem key={s} value={s}>
+            {SIZES.map((s) => (
+              <MenuItem key={s} value={s} disabled={product.stock[s] === 0 && s !== size}>
                 {s}
+                {product.stock[s] === 0 ? ' · agotada' : ''}
               </MenuItem>
             ))}
           </Select>
@@ -97,8 +109,8 @@ function CartLineRow({
           >
             <IconButton
               size="small"
-              onClick={() => setQuantity(key, quantity - 1)}
-              disabled={quantity <= 1}
+              onClick={() => setQuantity(key, quantity - 1, line.maxQuantity)}
+              disabled={soldOut || quantity <= 1}
               aria-label="Quitar una unidad"
             >
               <RemoveIcon fontSize="small" />
@@ -108,8 +120,8 @@ function CartLineRow({
             </Typography>
             <IconButton
               size="small"
-              onClick={() => setQuantity(key, quantity + 1)}
-              disabled={quantity >= MAX_QUANTITY}
+              onClick={() => setQuantity(key, quantity + 1, line.maxQuantity)}
+              disabled={soldOut || quantity >= line.maxQuantity}
               aria-label="Añadir una unidad"
             >
               <AddIcon fontSize="small" />
@@ -133,7 +145,10 @@ function CartLineRow({
 function QuickAdd({ catalog }: { catalog: Product[] }) {
   const [picked, setPicked] = useState<Product[]>([]);
   const add = () => {
-    picked.forEach((p) => addToCart(p.id, defaultSize(p)));
+    picked.forEach((p) => {
+      const size = defaultSize(p);
+      if (size) addToCart(p.id, size, p.stock[size]);
+    });
     setPicked([]);
   };
   return (
@@ -146,10 +161,10 @@ function QuickAdd({ catalog }: { catalog: Product[] }) {
           multiple
           fullWidth
           disableCloseOnSelect
-          options={catalog}
+          options={catalog.filter((p) => availableSizes(p).length > 0)}
           value={picked}
           onChange={(_, value) => setPicked(value)}
-          getOptionLabel={(p) => `${p.name} — ${p.film}`}
+          getOptionLabel={(p) => (p.film ? `${p.name} — ${p.film}` : p.name)}
           isOptionEqualToValue={(a, b) => a.id === b.id}
           renderInput={(params) => (
             <TextField
@@ -173,15 +188,17 @@ function QuickAdd({ catalog }: { catalog: Product[] }) {
 }
 
 function CheckoutView({ catalog }: { catalog: Product[] }) {
-  const { lines, ready } = useCart();
+  const { lines, ready } = useCart(catalog);
   // Guardamos las DESmarcadas para que lo que se añada entre ya seleccionado.
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const selectedLines = lines.filter((l) => !deselected.has(l.key));
+  // Las líneas agotadas no se pueden pagar ni seleccionar.
+  const selectable = lines.filter((l) => !l.soldOut);
+  const selectedLines = selectable.filter((l) => !deselected.has(l.key));
   const totals = computeTotals(selectedLines);
-  const allSelected = lines.length > 0 && selectedLines.length === lines.length;
+  const allSelected = selectable.length > 0 && selectedLines.length === selectable.length;
 
   const toggle = (key: string) =>
     setDeselected((prev) => {
@@ -190,7 +207,7 @@ function CheckoutView({ catalog }: { catalog: Product[] }) {
       return next;
     });
   const toggleAll = () =>
-    setDeselected(allSelected ? new Set(lines.map((l) => l.key)) : new Set());
+    setDeselected(allSelected ? new Set(selectable.map((l) => l.key)) : new Set());
 
   const pay = async () => {
     setPaying(true);
@@ -234,7 +251,7 @@ function CheckoutView({ catalog }: { catalog: Product[] }) {
                 sx={{ alignItems: 'center', justifyContent: 'space-between', py: 1 }}
               >
                 <FormControlLabel
-                  label={`Seleccionar todo (${lines.length})`}
+                  label={`Seleccionar todo (${selectable.length})`}
                   control={
                     <Checkbox
                       checked={allSelected}

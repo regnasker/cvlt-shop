@@ -1,0 +1,20 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminProductEditor from '../../../components/admin/islands/AdminProductEditor';
+import { listProducts } from '../../../server/products';
+
+const catalog = listProducts();
+const product = catalog.find((p) => p.id === Astro.params.id);
+if (!product) return Astro.redirect('/cvltist/productos');
+const featured = catalog.find((p) => p.isFeatured && p.id !== product.id) ?? null;
+const today = new Date().toISOString().slice(0, 10);
+---
+
+<AdminLayout title={`Editar ${product.name}`}>
+  <AdminProductEditor
+    client:load
+    product={product}
+    currentFeaturedName={featured?.name ?? null}
+    today={today}
+  />
+</AdminLayout>

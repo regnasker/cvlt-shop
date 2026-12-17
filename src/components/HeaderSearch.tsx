@@ -9,10 +9,10 @@ import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/Search';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import { products, type Product } from '../data/products';
+import { filmLabel, finalPriceCents, type Product } from '../lib/product';
 import { formatPrice } from '../lib/format';
 import { catalogSearchUrl, searchProducts } from '../lib/search';
-import ShirtArt from './ShirtArt';
+import ProductImage from './ProductImage';
 
 const MAX_SUGGESTIONS = 5;
 
@@ -42,14 +42,15 @@ interface Props {
   open: boolean;
   onClose: () => void;
   inputRef: Ref<HTMLInputElement>;
+  catalog: Product[];
 }
 
-export default function HeaderSearch({ open, onClose, inputRef }: Props) {
+export default function HeaderSearch({ open, onClose, inputRef, catalog }: Props) {
   const [query, setQuery] = useState('');
   const [popupOpen, setPopupOpen] = useState(false);
   const highlighted = useRef<Option | null>(null);
 
-  const results = useMemo(() => searchProducts(query, products), [query]);
+  const results = useMemo(() => searchProducts(query, catalog), [query, catalog]);
   const hasQuery = query.trim() !== '';
   const options: Option[] = useMemo(
     () => [
@@ -117,18 +118,18 @@ export default function HeaderSearch({ open, onClose, inputRef }: Props) {
           option.kind === 'product' ? (
             <Box component="li" key={key} {...props} sx={{ gap: 1.5, py: '8px !important' }}>
               <Box sx={{ width: 44, flexShrink: 0, bgcolor: '#0b0a0c', border: 1, borderColor: 'divider' }}>
-                <ShirtArt product={option.product} decorative />
+                <ProductImage product={option.product} decorative />
               </Box>
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Typography noWrap sx={{ fontWeight: 700 }}>
                   {option.product.name}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" noWrap component="p">
-                  {option.product.film} · {option.product.year}
+                  {filmLabel(option.product) || option.product.tagline}
                 </Typography>
               </Box>
               <Typography sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                {formatPrice(option.product.priceCents)}
+                {formatPrice(finalPriceCents(option.product))}
               </Typography>
             </Box>
           ) : (

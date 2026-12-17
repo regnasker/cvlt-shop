@@ -6,7 +6,8 @@ import Stack from '@mui/material/Stack';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import AddShoppingCartIcon from '@mui/icons-material/AddShoppingCart';
-import type { Product, Size } from '../data/products';
+import Typography from '@mui/material/Typography';
+import { SIZES, defaultSize, type Product, type Size } from '../lib/product';
 import { addToCart } from '../stores/cart';
 
 interface Props {
@@ -14,16 +15,18 @@ interface Props {
   size?: 'small' | 'large';
 }
 
-/** Selector de talla + botón "Añadir" con confirmación. */
+const LOW_STOCK = 3;
+
+/** Selector de talla + botón "Añadir" con confirmación. Las tallas sin stock se ven pero no se pueden elegir. */
 export default function AddToCart({ product, size = 'small' }: Props) {
-  const [selected, setSelected] = useState<Size | null>(
-    product.sizes.includes('M') ? 'M' : product.sizes[0],
-  );
+  const [selected, setSelected] = useState<Size | null>(defaultSize(product));
   const [open, setOpen] = useState(false);
+  const soldOut = selected === null;
+  const left = selected ? product.stock[selected] : 0;
 
   const handleAdd = () => {
     if (!selected) return;
-    addToCart(product.id, selected);
+    addToCart(product.id, selected, left);
     setOpen(true);
   };
 
@@ -36,21 +39,39 @@ export default function AddToCart({ product, size = 'small' }: Props) {
         onChange={(_, value: Size | null) => value && setSelected(value)}
         aria-label="Talla"
       >
-        {product.sizes.map((s) => (
-          <ToggleButton key={s} value={s} sx={{ flex: 1, py: size === 'large' ? 1 : 0.5 }}>
-            {s}
-          </ToggleButton>
-        ))}
+        {SIZES.map((s) => {
+          const out = product.stock[s] === 0;
+          return (
+            <ToggleButton
+              key={s}
+              value={s}
+              disabled={out}
+              aria-label={out ? `Talla ${s}, agotada` : `Talla ${s}`}
+              sx={{
+                flex: 1,
+                py: size === 'large' ? 1 : 0.5,
+                '&.Mui-disabled': { textDecoration: 'line-through', opacity: 0.45 },
+              }}
+            >
+              {s}
+            </ToggleButton>
+          );
+        })}
       </ToggleButtonGroup>
+      {selected && left <= LOW_STOCK && (
+        <Typography variant="caption" color="warning.light" sx={{ mt: -0.5 }}>
+          {left === 1 ? '¡Última unidad' : `¡Últimas ${left} unidades`} en talla {selected}!
+        </Typography>
+      )}
       <Button
         variant="contained"
         size={size}
         startIcon={<AddShoppingCartIcon />}
         onClick={handleAdd}
-        disabled={!selected}
+        disabled={soldOut}
         fullWidth
       >
-        Añadir a la cesta
+        {soldOut ? 'Agotada' : 'Añadir a la cesta'}
       </Button>
       <Snackbar
         open={open}

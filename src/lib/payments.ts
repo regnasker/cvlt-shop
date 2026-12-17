@@ -1,14 +1,15 @@
 // Punto de integración de la pasarela de pago.
 //
-// Plan para Stripe:
-//   1. Añadir un adaptador SSR (p. ej. @astrojs/node) y un endpoint
-//      `src/pages/api/checkout.ts` que cree una Stripe Checkout Session.
-//   2. El endpoint recibe solo { productId, size, quantity } y RECALCULA los
-//      precios desde el catálogo en servidor (nunca fiarse de importes del cliente).
+// Plan para Stripe (el servidor Node ya está configurado):
+//   1. Un endpoint `src/pages/api/checkout.ts` que cree una Stripe Checkout Session.
+//   2. El endpoint recibe solo { productId, size, quantity } y RECALCULA precio
+//      (con descuento) y stock desde la base de datos (nunca fiarse del cliente).
 //   3. Devolver `session.url` y redirigir; tras el pago, retirar del carrito
 //      las líneas pagadas en una página /checkout/exito.
+//   4. Un webhook que, al confirmarse el pago, inserte en `orders`/`order_items`
+//      (lo que ya lee el dashboard) y descuente `product_stock`.
 // La UI ya consume esta función, así que solo habrá que cambiar su cuerpo.
-import type { Size } from '../data/products';
+import type { Size } from './product';
 
 export interface CheckoutItem {
   productId: string;

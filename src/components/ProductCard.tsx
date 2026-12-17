@@ -3,9 +3,9 @@ import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
 import Chip from '@mui/material/Chip';
-import type { Product } from '../data/products';
-import { formatPrice } from '../lib/format';
-import ShirtArt from './ShirtArt';
+import { filmLabel, type Product } from '../lib/product';
+import Price from './Price';
+import ProductImage from './ProductImage';
 import AddToCart from './AddToCart';
 
 export default function ProductCard({ product, isNew }: { product: Product; isNew?: boolean }) {
@@ -30,7 +30,7 @@ export default function ProductCard({ product, isNew }: { product: Product; isNe
       <Box
         sx={{
           position: 'relative',
-          p: 2,
+          p: product.image ? 0 : 2,
           background: 'radial-gradient(circle at 50% 40%, #2a2328 0%, #0b0a0c 70%)',
         }}
       >
@@ -42,21 +42,34 @@ export default function ProductCard({ product, isNew }: { product: Product; isNe
             sx={{ position: 'absolute', top: 12, left: 12, fontWeight: 700 }}
           />
         )}
-        <ShirtArt product={product} />
+        <ProductImage product={product} />
       </Box>
       <CardContent sx={{ display: 'flex', flexDirection: 'column', gap: 1, flexGrow: 1 }}>
-        <Typography variant="overline" color="text.secondary">
-          {product.film} · {product.year}
-        </Typography>
+        {product.film && (
+          <Typography variant="overline" color="text.secondary">
+            {filmLabel(product)}
+          </Typography>
+        )}
         <Typography variant="h6" component="h3">
           {product.name}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', flexGrow: 1 }}>
-          “{product.tagline}”
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{
+            flexGrow: 1,
+            fontStyle: product.tagline ? 'italic' : 'normal',
+            display: '-webkit-box',
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {product.tagline ? `“${product.tagline}”` : product.description}
         </Typography>
-        <Typography variant="h6" component="p" color="primary.light" sx={{ my: 0.5 }}>
-          {formatPrice(product.priceCents)}
-        </Typography>
+        <Box sx={{ my: 0.5 }}>
+          <Price product={product} />
+        </Box>
         <AddToCart product={product} />
       </CardContent>
     </Card>

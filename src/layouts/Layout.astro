@@ -5,6 +5,7 @@ import '@fontsource/inter/400.css';
 import '@fontsource/inter/700.css';
 import '../styles/global.css';
 import Header from '../components/islands/Header';
+import { listProducts } from '../server/products';
 
 interface Props {
   title: string;
@@ -15,6 +16,8 @@ const {
   title,
   description = 'Camisetas de cine de culto y terror clásico. Serigrafía artesanal, ediciones limitadas.',
 } = Astro.props;
+// La cabecera necesita el catálogo para el buscador y para resolver la cesta.
+const catalog = listProducts();
 ---
 
 <!doctype html>
@@ -29,7 +32,7 @@ const {
     <title>{title} · CVLT</title>
   </head>
   <body>
-    <Header client:load currentPath={Astro.url.pathname} />
+    <Header client:load currentPath={Astro.url.pathname} catalog={catalog} />
     <main class="page">
       <slot />
     </main>

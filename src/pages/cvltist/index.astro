@@ -1,0 +1,14 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import AdminDashboard from '../../components/admin/islands/AdminDashboard';
+import { hasDemoOrders, listOrdersSince } from '../../server/orders';
+
+// Dos periodos de 90 días como máximo (actual + anterior) y un día de margen por la zona horaria.
+const now = new Date();
+const since = new Date(now.getTime() - 181 * 86_400_000).toISOString();
+const orders = listOrdersSince(since);
+---
+
+<AdminLayout title="Dashboard">
+  <AdminDashboard client:load orders={orders} now={now.toISOString()} isDemo={hasDemoOrders()} />
+</AdminLayout>

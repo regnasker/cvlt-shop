@@ -1,4 +1,4 @@
-import type { Product } from '../data/products';
+import type { Product } from '../lib/product';
 
 /** Minúsculas y sin tildes: "HÄXAN" y "haxan" deben coincidir. */
 export function normalize(text: string): string {

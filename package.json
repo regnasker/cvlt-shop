@@ -10,9 +10,11 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "check": "astro check"
+    "check": "astro check",
+    "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs"
   },
   "dependencies": {
+    "@astrojs/node": "^11.2.1",
     "@astrojs/react": "^7.1.10",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@types/node": "^22.20.8",
     "typescript": "^6.0.3"
   }
 }

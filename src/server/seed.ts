@@ -1,13 +1,11 @@
-// Catálogo estático. Todas las películas son clásicos de terror de dominio público
-// (al menos en EE. UU.); revisar derechos por país antes de vender.
-// Cuando haya backend/CMS, sustituir este módulo manteniendo la misma API.
+// Datos iniciales. El catálogo se siembra siempre (base vacía); los pedidos de
+// ejemplo solo en desarrollo y marcados con is_demo = 1.
+// Películas de terror clásicas de dominio público (al menos en EE. UU.);
+// revisar derechos por país antes de vender.
+import type { DatabaseSync } from 'node:sqlite';
+import { SIZES, finalPriceCents, type ProductArt, type Size } from '../lib/product';
 
-export const SIZES = ['S', 'M', 'L', 'XL', 'XXL'] as const;
-export type Size = (typeof SIZES)[number];
-
-export type Motif = 'moon' | 'eye' | 'spiral' | 'hand';
-
-export interface Product {
+interface SeedProduct {
   id: string;
   name: string;
   film: string;
@@ -15,15 +13,15 @@ export interface Product {
   director: string;
   tagline: string;
   description: string;
-  /** Precio en céntimos de euro (formato que usará Stripe). */
   priceCents: number;
+  discountPercent?: number;
   sizes: readonly Size[];
-  /** Fecha de lanzamiento del drop (ISO). La más reciente es "la última novedad". */
   releasedAt: string;
-  art: { shirt: string; ink: string; accent: string; motif: Motif };
+  featured?: boolean;
+  art: ProductArt;
 }
 
-export const products: Product[] = [
+const CATALOG: SeedProduct[] = [
   {
     id: 'carnival-of-souls',
     name: 'Saltair Pavilion',
@@ -36,6 +34,7 @@ export const products: Product[] = [
     priceCents: 3400,
     sizes: SIZES,
     releasedAt: '2026-12-12',
+    featured: true,
     art: { shirt: '#111014', ink: '#e8e2d6', accent: '#7fb5b0', motif: 'spiral' },
   },
   {
@@ -62,6 +61,7 @@ export const products: Product[] = [
     description:
       'Grano de 16 mm y titulares de pánico. Estampado frontal a gran formato con acabado envejecido.',
     priceCents: 3200,
+    discountPercent: 15,
     sizes: SIZES,
     releasedAt: '2026-11-02',
     art: { shirt: '#1a1a1a', ink: '#d9d3c7', accent: '#c1121f', motif: 'eye' },
@@ -118,6 +118,7 @@ export const products: Product[] = [
     description:
       'Invitación a la fiesta más letal de la serie B. Tipografía de cartel original y calavera de feria.',
     priceCents: 2900,
+    discountPercent: 20,
     sizes: SIZES,
     releasedAt: '2026-08-28',
     art: { shirt: '#121212', ink: '#f0ead6', accent: '#e0a526', motif: 'moon' },
@@ -152,17 +153,80 @@ export const products: Product[] = [
   },
 ];
 
-/** Catálogo ordenado de más reciente a más antiguo. */
-export const productsByRelease: Product[] = [...products].sort((a, b) =>
-  b.releasedAt.localeCompare(a.releasedAt),
-);
-
-export function getLatestProduct(): Product {
-  return productsByRelease[0];
+/** PRNG determinista (mulberry32): la misma semilla da los mismos datos. */
+function rng(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-const byId = new Map(products.map((p) => [p.id, p]));
+export function seedProducts(db: DatabaseSync): void {
+  const rand = rng(1922);
+  const insert = db.prepare(`
+    INSERT INTO products (id, name, film, year, director, tagline, description, price_cents,
+                          discount_percent, art, is_featured, released_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const stock = db.prepare('INSERT INTO product_stock (product_id, size, quantity) VALUES (?, ?, ?)');
+  for (const p of CATALOG) {
+    insert.run(
+      p.id, p.name, p.film, p.year, p.director, p.tagline, p.description, p.priceCents,
+      p.discountPercent ?? 0, JSON.stringify(p.art), p.featured ? 1 : 0, p.releasedAt,
+    );
+    for (const size of SIZES) {
+      stock.run(p.id, size, p.sizes.includes(size) ? 2 + Math.floor(rand() * 24) : 0);
+    }
+  }
+}
 
-export function getProductById(id: string): Product | undefined {
-  return byId.get(id);
+const FIRST = ['Lucía', 'Martín', 'Irene', 'Hugo', 'Carmen', 'Álex', 'Noa', 'Diego', 'Vera', 'Bruno', 'Elena', 'Íker', 'Julia', 'Marco', 'Sara', 'Pablo'];
+const LAST = ['García', 'Romero', 'Navarro', 'Castillo', 'Ortega', 'Vidal', 'Molina', 'Herrera', 'Soler', 'Ibarra', 'Prieto', 'Campos'];
+
+export function seedDemoOrders(db: DatabaseSync, days = 120): void {
+  const rand = rng(666);
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
+  const insertOrder = db.prepare(`
+    INSERT INTO orders (created_at, customer_name, customer_email, status, subtotal_cents,
+                        shipping_cents, total_cents, is_demo)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1)`);
+  const insertItem = db.prepare(`
+    INSERT INTO order_items (order_id, product_id, product_name, size, quantity, unit_price_cents)
+    VALUES (?, ?, ?, ?, ?, ?)`);
+  const now = Date.now();
+  for (let d = days; d >= 0; d--) {
+    const day = new Date(now - d * 86_400_000);
+    const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
+    // Tendencia creciente suave + más ventas en fin de semana.
+    const expected = 1 + (days - d) / 50 + (weekend ? 1.5 : 0);
+    const count = Math.floor(rand() * expected * 1.6);
+    for (let n = 0; n < count; n++) {
+      const at = new Date(day);
+      at.setUTCHours(8 + Math.floor(rand() * 15), Math.floor(rand() * 60), Math.floor(rand() * 60));
+      if (at.getTime() > now) continue;
+      const items = Array.from({ length: 1 + Math.floor(rand() * rand() * 3.5) }, () => {
+        const p = pick(CATALOG);
+        return {
+          p,
+          size: pick(p.sizes),
+          quantity: rand() < 0.85 ? 1 : 2,
+          unit: finalPriceCents({ priceCents: p.priceCents, discountPercent: p.discountPercent ?? 0 }),
+        };
+      });
+      const subtotal = items.reduce((s, i) => s + i.unit * i.quantity, 0);
+      const shipping = subtotal >= 6000 ? 0 : 495;
+      const first = pick(FIRST);
+      const last = pick(LAST);
+      const email = `${first}.${last}`.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+      const { lastInsertRowid } = insertOrder.run(
+        at.toISOString(), `${first} ${last}`, `${email}@example.com`,
+        rand() < 0.06 ? 'refunded' : 'paid', subtotal, shipping, subtotal + shipping,
+      );
+      for (const i of items) {
+        insertItem.run(lastInsertRowid, i.p.id, i.p.name, i.size, i.quantity, i.unit);
+      }
+    }
+  }
 }

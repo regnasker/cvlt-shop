@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import type { Product } from '../data/products';
+import { filmLabel, type Product } from '../lib/product';
 
 // Ilustración vectorial de la camiseta generada a partir de `product.art`.
 // Sustituir por fotos reales cuando existan (mantener el alt).
@@ -85,14 +85,14 @@ interface Props {
 export default function ShirtArt({ product, decorative = false }: Props) {
   const gid = 'shade-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const { shirt, ink, accent } = product.art;
-  const lines = wrapTitle(product.film);
+  const lines = wrapTitle(product.film || product.name);
   const fontSize = lines.length > 2 ? 17 : 21;
   const textTop = 246;
   const a11y = decorative
     ? { 'aria-hidden': true }
     : {
         role: 'img',
-        'aria-label': `Camiseta "${product.name}" inspirada en ${product.film} (${product.year})`,
+        'aria-label': `Camiseta "${product.name}"${product.film ? ` inspirada en ${filmLabel(product)}` : ''}`,
       };
 
   return (
@@ -111,7 +111,7 @@ export default function ShirtArt({ product, decorative = false }: Props) {
       <g fontFamily="Anton, Impact, sans-serif" fill={ink} textAnchor="middle">
         {lines.map((line, i) => (
           <text
-            key={line}
+            key={i}
             x={200}
             y={textTop + i * (fontSize + 3)}
             fontSize={fontSize}
@@ -123,17 +123,19 @@ export default function ShirtArt({ product, decorative = false }: Props) {
           </text>
         ))}
       </g>
-      <text
-        x={200}
-        y={textTop + lines.length * (fontSize + 3) + 6}
-        fontFamily='"Special Elite", monospace'
-        fontSize={12}
-        fill={accent}
-        textAnchor="middle"
-        letterSpacing="4"
-      >
-        {`— ${product.year} —`}
-      </text>
+      {product.year && (
+        <text
+          x={200}
+          y={textTop + lines.length * (fontSize + 3) + 6}
+          fontFamily='"Special Elite", monospace'
+          fontSize={12}
+          fill={accent}
+          textAnchor="middle"
+          letterSpacing="4"
+        >
+          {`— ${product.year} —`}
+        </text>
+      )}
       <path d={SHIRT_PATH} fill={`url(#${gid})`} />
     </svg>
   );

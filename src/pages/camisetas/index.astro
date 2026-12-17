@@ -1,12 +1,14 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import ProductGrid from '../../components/islands/ProductGrid';
-import { getLatestProduct, productsByRelease } from '../../data/products';
+import { getFeaturedProduct, listProducts } from '../../server/products';
+
+const catalog = listProducts();
 ---
 
 <Layout title="Camisetas" description="Catálogo completo de camisetas de cine de culto y terror.">
   <header class="page-head">
-    <p class="overline">Catálogo · {productsByRelease.length} diseños</p>
+    <p class="overline">Catálogo · {catalog.length} diseños</p>
     <h1 class="display">Camisetas</h1>
     <p class="lede">
       Clásicos del terror y del cine maldito, serigrafiados a mano sobre algodón negro. Ediciones
@@ -15,8 +17,8 @@ import { getLatestProduct, productsByRelease } from '../../data/products';
   </header>
   <ProductGrid
     client:load
-    products={productsByRelease}
-    newestId={getLatestProduct().id}
+    products={catalog}
+    newestId={getFeaturedProduct(catalog)?.id}
     searchable
   />
 </Layout>

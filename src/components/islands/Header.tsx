@@ -13,6 +13,7 @@ import AppProviders from '../AppProviders';
 import HeaderSearch from '../HeaderSearch';
 import { useCart } from '../useCart';
 import { computeTotals } from '../../stores/cart';
+import type { Product } from '../../lib/product';
 
 const NAV = [
   { href: '/', label: 'Novedad' },
@@ -26,8 +27,14 @@ const DURATION = 380; // ms
 const visibilityTransition = (visible: boolean) =>
   `visibility 0s linear ${visible ? 0 : DURATION}ms`;
 
-function HeaderBar({ currentPath }: { currentPath: string }) {
-  const { lines } = useCart();
+interface Props {
+  currentPath: string;
+  /** Catálogo para el buscador y para resolver el carrito. */
+  catalog: Product[];
+}
+
+function HeaderBar({ currentPath, catalog }: Props) {
+  const { lines } = useCart(catalog);
   const { itemCount } = computeTotals(lines);
   const [searchOpen, setSearchOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -154,7 +161,7 @@ function HeaderBar({ currentPath }: { currentPath: string }) {
                 '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
               }}
             >
-              <HeaderSearch open={searchOpen} onClose={closeSearch} inputRef={inputRef} />
+              <HeaderSearch open={searchOpen} onClose={closeSearch} inputRef={inputRef} catalog={catalog} />
             </Box>
           </Box>
 
@@ -174,7 +181,7 @@ function HeaderBar({ currentPath }: { currentPath: string }) {
   );
 }
 
-export default function Header(props: { currentPath: string }) {
+export default function Header(props: Props) {
   return (
     <AppProviders>
       <HeaderBar {...props} />

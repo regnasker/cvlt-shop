@@ -5,7 +5,7 @@ import Grid from '@mui/material/Grid';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import type { Product } from '../../data/products';
+import type { Product } from '../../lib/product';
 import { searchProducts } from '../../lib/search';
 import AppProviders from '../AppProviders';
 import ProductCard from '../ProductCard';

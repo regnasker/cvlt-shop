@@ -1,0 +1,19 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminProducts from '../../../components/admin/islands/AdminProducts';
+import { listProducts } from '../../../server/products';
+
+// Aviso tras guardar o eliminar desde el editor (?saved=Nombre / ?deleted=Nombre).
+const params = Astro.url.searchParams;
+const saved = params.get('saved');
+const deleted = params.get('deleted');
+const flash = saved
+  ? { severity: 'success' as const, message: `«${saved}» guardada.` }
+  : deleted
+    ? { severity: 'success' as const, message: `«${deleted}» eliminada.` }
+    : null;
+---
+
+<AdminLayout title="Productos">
+  <AdminProducts client:load products={listProducts()} flash={flash} />
+</AdminLayout>

@@ -1,0 +1,12 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import AdminLogin from '../../components/admin/islands/AdminLogin';
+import { isAdmin, safeNext } from '../../server/auth';
+
+const next = safeNext(Astro.url.searchParams.get('next'));
+if (await isAdmin(Astro)) return Astro.redirect(next);
+---
+
+<AdminLayout title="Entrar">
+  <AdminLogin client:load next={next} />
+</AdminLayout>
