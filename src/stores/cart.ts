@@ -2,10 +2,9 @@
 // entre islas). Persistido en localStorage y sincronizado entre pestañas.
 import { persistentJSON } from '@nanostores/persistent';
 import { finalPriceCents, type Product, type Size } from '../lib/product';
+import { shippingCents, type ShippingSettings } from '../lib/shipping';
 
 export const MAX_QUANTITY = 10;
-export const FREE_SHIPPING_FROM_CENTS = 6000;
-export const SHIPPING_CENTS = 495;
 
 /** Solo guardamos referencias: precio y stock se leen siempre del catálogo. */
 export interface CartLine {
@@ -102,11 +101,16 @@ export function resolveLines(lines: CartLine[], catalog: readonly Product[]): Re
   });
 }
 
-export function computeTotals(lines: ResolvedCartLine[]) {
+/** Unidades que se pueden pagar (sin tallas agotadas). */
+export function countItems(lines: ResolvedCartLine[]): number {
+  return lines.reduce((n, l) => (l.soldOut ? n : n + l.quantity), 0);
+}
+
+/** Totales con los portes configurados en el panel (/cvltist/envio). */
+export function computeTotals(lines: ResolvedCartLine[], shipping: ShippingSettings) {
   const payable = lines.filter((l) => !l.soldOut);
-  const itemCount = payable.reduce((n, l) => n + l.quantity, 0);
+  const itemCount = countItems(payable);
   const subtotalCents = payable.reduce((n, l) => n + l.lineTotalCents, 0);
-  const shippingCents =
-    itemCount === 0 || subtotalCents >= FREE_SHIPPING_FROM_CENTS ? 0 : SHIPPING_CENTS;
-  return { itemCount, subtotalCents, shippingCents, totalCents: subtotalCents + shippingCents };
+  const shipCents = shippingCents(subtotalCents, itemCount, shipping);
+  return { itemCount, subtotalCents, shippingCents: shipCents, totalCents: subtotalCents + shipCents };
 }

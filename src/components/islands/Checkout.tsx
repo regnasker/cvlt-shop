@@ -18,12 +18,13 @@ import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { deliveryLabel, missingForFreeShipping, type ShippingSettings } from '../../lib/shipping';
 import { SIZES, availableSizes, defaultSize, filmLabel, type Product, type Size } from '../../lib/product';
 import { formatPrice } from '../../lib/format';
 import { startCheckout } from '../../lib/payments';
 import {
-  FREE_SHIPPING_FROM_CENTS,
   addToCart,
   changeSize,
   computeTotals,
@@ -187,7 +188,13 @@ function QuickAdd({ catalog }: { catalog: Product[] }) {
   );
 }
 
-function CheckoutView({ catalog }: { catalog: Product[] }) {
+interface Props {
+  catalog: Product[];
+  /** Portes configurados en el panel. */
+  shipping: ShippingSettings;
+}
+
+function CheckoutView({ catalog, shipping }: Props) {
   const { lines, ready } = useCart(catalog);
   // Guardamos las DESmarcadas para que lo que se añada entre ya seleccionado.
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
@@ -197,7 +204,8 @@ function CheckoutView({ catalog }: { catalog: Product[] }) {
   // Las líneas agotadas no se pueden pagar ni seleccionar.
   const selectable = lines.filter((l) => !l.soldOut);
   const selectedLines = selectable.filter((l) => !deselected.has(l.key));
-  const totals = computeTotals(selectedLines);
+  const totals = computeTotals(selectedLines, shipping);
+  const missing = totals.itemCount > 0 ? missingForFreeShipping(totals.subtotalCents, shipping) : null;
   const allSelected = selectable.length > 0 && selectedLines.length === selectable.length;
 
   const toggle = (key: string) =>
@@ -306,12 +314,15 @@ function CheckoutView({ catalog }: { catalog: Product[] }) {
                   : formatPrice(totals.shippingCents)}
               </Typography>
             </Stack>
-            {totals.itemCount > 0 && totals.shippingCents > 0 && (
+            {missing !== null && (
               <Typography variant="caption" color="text.secondary">
-                Te faltan {formatPrice(FREE_SHIPPING_FROM_CENTS - totals.subtotalCents)} para el envío
-                gratis.
+                Te faltan {formatPrice(missing)} para el envío gratis.
               </Typography>
             )}
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', color: 'text.secondary' }}>
+              <LocalShippingOutlinedIcon fontSize="small" />
+              <Typography variant="caption">{deliveryLabel(shipping)}</Typography>
+            </Stack>
             <Divider />
             <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
               <Typography variant="h6" component="p">
@@ -345,10 +356,10 @@ function CheckoutView({ catalog }: { catalog: Product[] }) {
   );
 }
 
-export default function Checkout({ catalog }: { catalog: Product[] }) {
+export default function Checkout(props: Props) {
   return (
     <AppProviders>
-      <CheckoutView catalog={catalog} />
+      <CheckoutView {...props} />
     </AppProviders>
   );
 }

@@ -49,6 +49,7 @@ En producción, `data/` (o las rutas que configures) debe estar en un disco pers
 | `/cvltist/productos`          | Lista de camisetas: stock por talla, novedad, editar, eliminar |
 | `/cvltist/productos/nuevo`    | Alta de camiseta                                               |
 | `/cvltist/productos/[id]`     | Edición                                                        |
+| `/cvltist/envio`              | Portes: tarifa por pedido, envío gratis desde un importe y plazo de entrega |
 
 El carrito se guarda en `localStorage`. El pago está preparado para Stripe en `src/lib/payments.ts`
 (por ahora devuelve "próximamente"); las ventas reales se escribirán en la tabla `orders`.

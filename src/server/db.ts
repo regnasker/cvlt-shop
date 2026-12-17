@@ -6,9 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATABASE_PATH } from 'astro:env/server';
 import { seedDemoOrders, seedProducts } from './seed';
 
-const SCHEMA_VERSION = 1;
-
-const SCHEMA = /* sql */ `
+const SCHEMA_V1 = /* sql */ `
   CREATE TABLE products (
     id               TEXT PRIMARY KEY,
     name             TEXT NOT NULL,
@@ -63,6 +61,29 @@ const SCHEMA = /* sql */ `
   CREATE INDEX order_items_order ON order_items (order_id);
 `;
 
+/**
+ * Migraciones en orden: la posición + 1 es la versión que dejan (PRAGMA user_version).
+ * Solo se añaden al final; nunca se edita una ya publicada.
+ */
+const MIGRATIONS: ((conn: DatabaseSync) => void)[] = [
+  // v1: catálogo, stock y pedidos.
+  (conn) => {
+    conn.exec(SCHEMA_V1);
+    seedProducts(conn);
+    // Ventas inventadas solo en desarrollo, para poder ver el dashboard.
+    if (import.meta.env.DEV) seedDemoOrders(conn);
+  },
+  // v2: ajustes de la tienda (portes de envío). Sin fila = valores por defecto.
+  (conn) => {
+    conn.exec(`
+      CREATE TABLE settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );`);
+  },
+];
+
 let db: DatabaseSync | undefined;
 
 export function getDb(): DatabaseSync {
@@ -73,13 +94,10 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  if (user_version < SCHEMA_VERSION) {
+  for (let version = user_version; version < MIGRATIONS.length; version++) {
     transaction(() => {
-      db!.exec(SCHEMA);
-      seedProducts(db!);
-      // Ventas inventadas solo en desarrollo, para poder ver el dashboard.
-      if (import.meta.env.DEV) seedDemoOrders(db!);
-      db!.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      MIGRATIONS[version](db!);
+      db!.exec(`PRAGMA user_version = ${version + 1}`);
     });
   }
   return db;

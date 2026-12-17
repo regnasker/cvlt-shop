@@ -1,8 +1,10 @@
 import { ActionError, defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import { MAX_DISCOUNT_PERCENT, SIZES, type Size } from '../lib/product';
+import { SHIPPING_LIMITS } from '../lib/shipping';
 import { checkPassword, requireAdmin, signIn, signOut } from '../server/auth';
 import { InvalidImageError, deleteImage, saveImage } from '../server/images';
+import { saveShippingSettings } from '../server/settings';
 import {
   createProduct,
   deleteProduct,
@@ -44,6 +46,36 @@ const productForm = z.object({
 });
 
 const productId = z.object({ id: z.string().min(1) });
+
+const cents = (max: number, label: string) =>
+  z
+    .number({ error: `Indica ${label}` })
+    .int('Máximo dos decimales')
+    .min(0, 'No puede ser negativo')
+    .max(max, `Máximo ${max / 100} €`);
+const days = z
+  .number({ error: 'Indica los días' })
+  .int('Sin decimales')
+  .min(1, 'Mínimo 1 día')
+  .max(SHIPPING_LIMITS.maxDays, `Máximo ${SHIPPING_LIMITS.maxDays} días`);
+
+/** Portes de envío (importes ya en céntimos). */
+const shippingInput = z
+  .object({
+    costCents: cents(SHIPPING_LIMITS.maxCostCents, 'el coste'),
+    freeShippingEnabled: z.boolean(),
+    freeFromCents: cents(SHIPPING_LIMITS.maxFreeFromCents, 'el importe'),
+    minDays: days,
+    maxDays: days,
+  })
+  .refine((s) => s.maxDays >= s.minDays, {
+    path: ['maxDays'],
+    error: 'No puede ser menor que el mínimo',
+  })
+  .refine((s) => !s.freeShippingEnabled || s.freeFromCents > 0, {
+    path: ['freeFromCents'],
+    error: 'Indica un importe mayor que 0 o desactiva el envío gratis',
+  });
 
 export const server = {
   admin: {
@@ -129,6 +161,15 @@ export const server = {
         }
         await deleteImage(image);
         return { id };
+      },
+    }),
+
+    saveShipping: defineAction({
+      input: shippingInput,
+      handler: async (input, ctx) => {
+        await requireAdmin(ctx);
+        saveShippingSettings(input);
+        return input;
       },
     }),
 

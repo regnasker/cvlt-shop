@@ -13,6 +13,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import CheckroomOutlinedIcon from '@mui/icons-material/CheckroomOutlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
@@ -21,11 +22,12 @@ import AppProviders from '../AppProviders';
 
 const DRAWER_WIDTH = 240;
 
-export type AdminSection = 'dashboard' | 'products';
+export type AdminSection = 'dashboard' | 'products' | 'shipping';
 
 const NAV: { key: AdminSection; href: string; label: string; icon: ReactNode }[] = [
   { key: 'dashboard', href: '/cvltist', label: 'Dashboard', icon: <SpaceDashboardOutlinedIcon /> },
   { key: 'products', href: '/cvltist/productos', label: 'Productos', icon: <CheckroomOutlinedIcon /> },
+  { key: 'shipping', href: '/cvltist/envio', label: 'Envío', icon: <LocalShippingOutlinedIcon /> },
 ];
 
 async function logout() {

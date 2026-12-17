@@ -12,7 +12,7 @@ import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
 import AppProviders from '../AppProviders';
 import HeaderSearch from '../HeaderSearch';
 import { useCart } from '../useCart';
-import { computeTotals } from '../../stores/cart';
+import { countItems } from '../../stores/cart';
 import type { Product } from '../../lib/product';
 
 const NAV = [
@@ -35,7 +35,7 @@ interface Props {
 
 function HeaderBar({ currentPath, catalog }: Props) {
   const { lines } = useCart(catalog);
-  const { itemCount } = computeTotals(lines);
+  const itemCount = countItems(lines);
   const [searchOpen, setSearchOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

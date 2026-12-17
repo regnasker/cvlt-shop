@@ -1,0 +1,15 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import AdminShipping from '../../components/admin/islands/AdminShipping';
+import { finalPriceCents } from '../../lib/product';
+import { listProducts } from '../../server/products';
+import { getShippingSettings } from '../../server/settings';
+
+// Precio "típico" para los ejemplos de la vista previa: la mediana del catálogo.
+const prices = listProducts().map(finalPriceCents).sort((a, b) => a - b);
+const typicalPriceCents = prices.length ? prices[Math.floor(prices.length / 2)] : 3000;
+---
+
+<AdminLayout title="Envío">
+  <AdminShipping client:load settings={getShippingSettings()} typicalPriceCents={typicalPriceCents} />
+</AdminLayout>

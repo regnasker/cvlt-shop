@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import Checkout from '../components/islands/Checkout';
 import { listProducts } from '../server/products';
+import { getShippingSettings } from '../server/settings';
 ---
 
 <Layout title="Pasarela de pago">
@@ -13,5 +14,5 @@ import { listProducts } from '../server/products';
       cesta.
     </p>
   </header>
-  <Checkout client:load catalog={listProducts()} />
+  <Checkout client:load catalog={listProducts()} shipping={getShippingSettings()} />
 </Layout>
