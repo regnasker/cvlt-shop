@@ -22,6 +22,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import ForwardToInboxIcon from '@mui/icons-material/ForwardToInbox';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import TaskAltIcon from '@mui/icons-material/TaskAlt';
@@ -286,6 +287,9 @@ function OrderDetail({ order: initial, liveProductIds, receiptPath }: Props) {
                 </Button>
                 <Button size="small" color="inherit" startIcon={<OpenInNewIcon />} href={receiptPath} target="_blank" rel="noreferrer">
                   Recibo del cliente
+                </Button>
+                <Button size="small" color="inherit" startIcon={<FileDownloadOutlinedIcon />} href={`${receiptPath}/recibo.pdf`} download={`${order.code}.pdf`}>
+                  PDF
                 </Button>
               </Stack>
             </Section>

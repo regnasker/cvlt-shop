@@ -43,7 +43,8 @@ En producción, `data/` (o las rutas que configures) debe estar en un disco pers
 | `/`          | Última novedad (la elegida en el panel) y lanzamientos recientes  |
 | `/camisetas` | Catálogo en cuadrícula; admite `?q=` (buscador de la cabecera)     |
 | `/checkout`  | Pasarela de pago: selección múltiple, datos de envío y facturación, pago simulado |
-| `/pedido/<token>` | Recibo del pedido (enlace privado; también llega por correo) |
+| `/pedido/<token>` | Recibo del pedido (enlace privado; también llega por correo), con botón «Descargar PDF» |
+| `/pedido/<token>/recibo.pdf` | El recibo en PDF (A4, para imprimir o guardar) |
 
 ## Panel `/cvltist`
 

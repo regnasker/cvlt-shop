@@ -8,6 +8,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import MailOutlineIcon from '@mui/icons-material/MailOutlined';
 import { formatDateTime, formatPrice } from '../../lib/format';
@@ -49,9 +50,11 @@ interface Props {
   order: Order;
   /** Productos del pedido que siguen en el catálogo (para la imagen). */
   products: Product[];
+  /** Enlace al recibo en PDF (mismo token que esta página). */
+  pdfHref: string;
 }
 
-function Receipt({ order, products }: Props) {
+function Receipt({ order, products, pdfHref }: Props) {
   const byId = new Map(products.map((p) => [p.id, p]));
   return (
     <Stack spacing={3} sx={{ maxWidth: 880, mx: 'auto' }}>
@@ -79,6 +82,16 @@ function Receipt({ order, products }: Props) {
             Te hemos enviado el recibo y el código a <strong>{order.email}</strong>.
           </Typography>
         </Stack>
+        <Button
+          variant="outlined"
+          color="inherit"
+          href={pdfHref}
+          download={`${order.code}.pdf`}
+          startIcon={<FileDownloadOutlinedIcon />}
+          sx={{ mt: 3 }}
+        >
+          Descargar PDF
+        </Button>
       </Paper>
 
       {order.status === 'cancelled' && <Alert severity="warning">Este pedido se ha cancelado.</Alert>}
